@@ -1,70 +1,58 @@
-🧪 Flopworks (working title)
+# 🧪 Flopworks
 
-A browser ragdoll sandbox. Spawn floppy little test dummies, throw stuff at them, blow things up, and see what happens.
+**A floppy 2D ragdoll physics sandbox where you can rewind the chaos.** Spawn gummy test buddies, fling them, blow them up, then hold **⏪ Flopback** to rewind the last 6 seconds and try again.
 
-No downloads, no installs, no accounts. One HTML file that runs on PC and mobile.
+▶️ **Play it:** https://aura67man.github.io/Flopworks/
 
-▶️ Play it: https://<your-username>.github.io/<repo-name>/ (live once GitHub Pages is on)
+One HTML file. No installs, no accounts, works offline, and plays on PC and mobile.
 
-What is it?
+## What's in the box
 
-Flopworks is a 2D physics sandbox in the same vein as People Playground, Melon Sandbox and the Roblox ragdoll games. There are no levels, goals or score. You get a box of toys and a bunch of ragdolls, and the fun is whatever you make of it.
+| Category | Items |
+|---|---|
+| Buddies | **Flop** (standard), **Chonk** (heavy and tough), **Pip** (tiny and light) |
+| Props | Crate, Ball, Plank, Barrel, Test Dummy |
+| Hazards | Bomb (3 s fuse, chain reactions), Spike Strip (sticky), Buzzsaw |
+| Machines | Thruster, Trampoline, Fan |
 
-It's an original game. It's inspired by the genre, and it doesn't use any names, art or assets from those games.
+**Tools:** Grab/fling · Pin/freeze · Rope · Boom · Erase · ⏪ Flopback
 
-🎯 Signature mechanic: TBD (chosen during the design pass; this is what makes Flopworks different from the others)
+**Signature mechanic: Flopback.** Hold it to scrub time backwards through the last 6 seconds, then let go to play on from that moment. It also brings back deleted objects, exploded bombs and even a "Clear all".
 
-Features (planned for v1)
-🧍 Ragdolls
-Fully floppy bodies: head, two-part torso, arms and legs with realistic joint limits
-Variants like a heavy one and a tiny one
-Hit one hard enough and a limb pops off and the ragdoll goes limp. Damage is cartoony, never gory.
-📦 Things to spawn
-Category	Items
-Props	Crate, ball, plank, barrel, dummy
-Hazards	Bomb, spikes, spinning saw / fan
-Machines	Thruster, piston, trampoline (at least one)
-🛠️ Tools
-Drag & fling: grab any limb or object and throw it
-Pin / freeze: lock something in place
-Rope: tie two things together
-Explode: boom, right where you tap
-Delete: clean up the mess
-🌍 World
-Pause, slow-mo, clear all, and undo the last spawn
-Camera pan and zoom
-Particles and screen shake on big hits
-Controls
-Action	PC	Mobile
-Use current tool / grab	Left click + drag	One finger
-Pan camera	Right click drag / middle mouse	Two-finger drag
-Zoom	Scroll wheel	Pinch
-Pause	Space	⏸️ button
-Slow-mo	S	🐢 button
-Undo last spawn	Ctrl + Z	↩️ button
-Clear all	C	🗑️ button
-Help	H	❓ button
+Hit buddies hard enough and they get dazed, then KO'd (X eyes). A big enough blast, saw or yank pops a limb off. Damage is cartoony: coloured goo, sparks and dizzy stars.
 
-Final shortcuts may change, so check the in-game help panel.
+## Controls
 
-Tech
-One file: index.html with all HTML, CSS and JavaScript inline
-Custom physics: Verlet integration with distance and angle constraints. No physics library.
-Rendering: HTML5 Canvas 2D. Everything is drawn in code, with no image files.
-Input: Pointer Events, so mouse and touch use the same code path
-Offline: works with no internet once loaded
-Target: ~60fps with 15 ragdolls + 30 props on a mid-range laptop
-Run it locally
-Download or clone this repo
-Double-click index.html
-That's it
-Roadmap ideas (v2+)
-Sound effects (generated in code with the Web Audio API)
-Save / load your contraptions
-More machines: wheels, motors, hinges, buttons and wires
-Liquids and fire
-Custom ragdoll colours and outfits
-Share-a-scene links
-Credits
+| Action | PC | Mobile |
+|---|---|---|
+| Use current tool (Grab: drag and flick to fling) | Left click / drag | One finger |
+| Pan camera | Right or middle drag, arrow keys | Two-finger drag |
+| Zoom | Mouse wheel, `+` / `-` | Pinch |
+| Reset view | `0` | – |
+| Tools: Grab, Pin, Rope, Boom, Erase | `1` `2` `3` `4` `5` | Bottom toolbar |
+| Spawn menu | `E` | ➕ Spawn button |
+| Flopback (rewind) | Hold `R` | Hold ⏪ |
+| Pause (drag to pose while paused) | `Space` | ❚❚ button |
+| Slow-mo | `S` | 🐢 button |
+| Undo last spawn | `Z` or `Ctrl+Z` | ↶ button |
+| Clear all | `C` | 🧹 button |
+| Help | `H` | ? button |
+| Close / cancel rope | `Esc` | – |
 
-Designed and built with help from Claude. Inspired by the ragdoll sandbox genre. Not affiliated with People Playground, Melon Sandbox, Roblox, or any of their creators.
+**Tips:** Tap a Thruster, Fan or Buzzsaw with Grab to toggle it (Fans cycle up, right, left, off). Pin nails a buddy's limb in place, or freezes a prop in mid-air. With Rope, tap two things, or tap empty space to tie to thin air.
+
+## Tech
+
+- `index.html` holds everything: HTML, CSS and JS inline. No libraries, no CDNs, no image files.
+- Custom Verlet physics: distance and hinge-angle constraints with joint limits, 6 substeps per frame, capsule collisions with sweep-and-prune, friction, and body sleeping so resting ragdolls never jitter.
+- All art is drawn in Canvas 2D.
+- Pointer Events handle mouse and touch in one code path.
+- Capped at 64 objects and warns you when the lab's full.
+
+## Run locally
+
+Download `index.html` and open it in a browser. That's it.
+
+---
+
+An original game, inspired by the ragdoll sandbox genre. Not affiliated with any other sandbox game or its creators.
