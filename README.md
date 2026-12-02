@@ -12,6 +12,7 @@ One HTML file. No installs, no accounts, works offline, and plays on PC and mobi
 |---|---|
 | Buddies | **Flop** (standard), **Chonk** (heavy and tough), **Pip** (tiny and light) |
 | Props | Crate, Ball, Plank, Barrel, Test Dummy |
+| Weapons | **Knife** (stabs and sticks in), **Shotgun** (8-pellet spread), **Pistol** (precise, headshots), **Grenade** (throw or tap, frag) |
 | Hazards | Bomb (3 s fuse, chain reactions), Spike Strip (sticky), Buzzsaw |
 | Machines | Thruster, Trampoline, Fan |
 
@@ -19,7 +20,7 @@ One HTML file. No installs, no accounts, works offline, and plays on PC and mobi
 
 **Signature mechanic: Flopback.** Hold it to scrub time backwards through the last 6 seconds, then let go to play on from that moment. It also brings back deleted objects, exploded bombs and even a "Clear all".
 
-Hit buddies hard enough and they get dazed, then KO'd (X eyes). A big enough blast, saw or yank pops a limb off. Damage is cartoony: coloured goo, sparks and dizzy stars.
+**Injuries stick to the body:** bruises, cracks, bullet holes, stab and cut marks, scorch marks and torn stumps ride along with each buddy. Open wounds drip goo for a few seconds and slowly drain health. Hit a buddy hard enough and it gets dazed, then KO'd (X eyes). Blasts, saws, point-blank shotgun shots and big yanks pop limbs off. It's all stylised: candy-coloured goo, sparks and dizzy stars, nothing realistic.
 
 ## Controls
 
@@ -33,11 +34,14 @@ Hit buddies hard enough and they get dazed, then KO'd (X eyes). A big enough bla
 | Spawn menu | `E` | ➕ Spawn button |
 | Flopback (rewind) | Hold `R` | Hold ⏪ |
 | Pause (drag to pose while paused) | `Space` | ❚❚ button |
-| Slow-mo | `S` | 🐢 button |
+| Slow-mo (10× slower) | `S` | 🐢 button |
+| Fire every gun | `F` | Tap a gun with Grab |
 | Undo last spawn | `Z` or `Ctrl+Z` | ↶ button |
 | Clear all | `C` | 🧹 button |
 | Help | `H` | ? button |
 | Close / cancel rope | `Esc` | – |
+
+**Weapons:** Tap a gun with Grab to fire it. Freeze it with Pin to make a turret. Drop or throw the knife tip-first to stick it in, then drag it to yank it out. Fling a grenade, or tap it, to pull the pin. Shooting a bomb or grenade sets it off.
 
 **Tips:** Tap a Thruster, Fan or Buzzsaw with Grab to toggle it (Fans cycle up, right, left, off). Pin nails a buddy's limb in place, or freezes a prop in mid-air. With Rope, tap two things, or tap empty space to tie to thin air.
 

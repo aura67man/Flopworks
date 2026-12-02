@@ -38,7 +38,8 @@ button{font:inherit;color:inherit;border:0;cursor:pointer;touch-action:manipulat
 #histBar i{display:block;height:100%;width:0;background:#fff}
 #spawnMenu{position:fixed;left:50%;transform:translateX(-50%);bottom:calc(80px + env(safe-area-inset-bottom));width:min(660px,calc(100% - 12px));padding:8px;max-height:min(52vh,420px);display:flex;flex-direction:column;z-index:4}
 .tabs{display:flex;gap:4px;margin-bottom:8px;flex:none}
-.tabs button{flex:1;height:44px;border-radius:10px;background:#2a3274;font-weight:800;font-size:13px}
+.tabs button{flex:1;min-width:0;height:44px;border-radius:10px;background:#2a3274;font-weight:800;font-size:13px;padding:0 2px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+@media (max-width:440px){.tabs{gap:3px}.tabs button{font-size:11.5px}}
 .tabs button.on{background:#ffd25a;color:#1b1640}
 #spawnGrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(96px,1fr));gap:6px;overflow:auto;padding:2px}
 .item{background:#2a3274;border-radius:12px;padding:6px 4px 7px;display:flex;flex-direction:column;align-items:center;gap:2px;min-height:44px}
@@ -109,7 +110,8 @@ kbd{display:inline-block;min-width:20px;padding:1px 6px;border-radius:6px;backgr
       <tr><td><kbd>E</kbd></td><td>Spawn menu</td></tr>
       <tr><td>Hold <kbd>R</kbd></td><td>Flopback (rewind)</td></tr>
       <tr><td><kbd>Space</kbd></td><td>Pause (drag to pose while paused)</td></tr>
-      <tr><td><kbd>S</kbd></td><td>Slow-mo</td></tr>
+      <tr><td><kbd>S</kbd></td><td>Slow-mo (10× slower)</td></tr>
+      <tr><td><kbd>F</kbd></td><td>Fire every gun</td></tr>
       <tr><td><kbd>Z</kbd> / <kbd>Ctrl</kbd>+<kbd>Z</kbd></td><td>Undo last spawn</td></tr>
       <tr><td><kbd>C</kbd></td><td>Clear all</td></tr>
       <tr><td>Arrows · <kbd>+</kbd>/<kbd>-</kbd> · <kbd>0</kbd></td><td>Pan · zoom · reset view</td></tr>
@@ -122,6 +124,7 @@ kbd{display:inline-block;min-width:20px;padding:1px 6px;border-radius:6px;backgr
       <tr><td>Hold ⏪</td><td>Flopback (rewind)</td></tr>
     </table>
     <h3>Tips</h3>
+    <p><b>Weapons:</b> tap a gun with <b>Grab</b> to fire (freeze it with Pin for a turret). Drop or throw the knife tip-first to stick it in, drag to pull it out. Fling a grenade, or tap it, to pull the pin.</p>
     <p>Tap a Thruster, Fan or Buzzsaw with <b>Grab</b> to switch it on/off (Fans cycle direction). <b>Pin</b> nails a buddy's limb, or freezes a prop in mid-air. <b>Rope</b>: tap two things, or tap empty space to tie to thin air. Bombs set each other off.</p>
     <button id="helpClose">Let's flop</button>
   </div>
@@ -149,11 +152,12 @@ const HIT = 1000;           // impact speed (px/s) before damage happens
 const FLOOR = 0, WALL_L = -1400, WALL_R = 1400, CEIL = -2800;
 const MAX_OBJ = 64;
 const HIST = 360;           // Flopback frames (6 s)
+const SLOWMO = 0.1;         // slow-mo time scale (10x slower)
 const OUT = 3.2;            // outline width (world px)
 const OUTC = '#17122e';
 const TAU = Math.PI * 2;
 
-let timeScale = 1, paused = false, rewinding = false;
+let timeScale = 1, tsTarget = 1, paused = false, rewinding = false;
 let dt = FRAME / SUB, dt2 = dt * dt;
 let realTime = 0, shake = 0;
 
@@ -216,6 +220,20 @@ class Body {
     for (const l of world.links) if (l.owner === this){ l.a.x += dx; l.a.y += dy; l.a.px = l.a.x; l.a.py = l.a.y; }
   }
   setFrozen(v){ this.frozen = v; for (const p of this.pts) if (p.im > 0) setPin(p, v); }
+  frame(){ return null; }   // {x, y, a}: local frame props draw in, so marks stick to them
+  mark(wx, wy){
+    const f = this.frame(); if (!f) return;
+    const dx = wx - f.x, dy = wy - f.y, c = Math.cos(-f.a), sn = Math.sin(-f.a);
+    (this.marks || (this.marks = [])).push([dx * c - dy * sn, dx * sn + dy * c, rand(0, TAU)]);
+    if (this.marks.length > 16) this.marks.shift();
+  }
+  drawMarks(){
+    if (!this.marks) return;
+    for (const [x, y, r] of this.marks){
+      g.fillStyle = 'rgba(23,18,46,.85)'; g.beginPath(); g.arc(x, y, 2.4, 0, TAU); g.fill();
+      g.strokeStyle = 'rgba(255,235,190,.55)'; g.lineWidth = 1.2; g.beginPath(); g.arc(x, y, 3.8, r, r + 2.2); g.stroke();
+    }
+  }
 }
 
 // ---------- particles (struct of arrays) ------------------------------
@@ -247,7 +265,7 @@ function updateParticles(t){
       else if (ty === 1){ Pvy[i] += GRAV * t; }
       else if (ty === 2){ Pvy[i] -= 30 * t; Pvx[i] *= 1 - 2 * t; Psize[i] += 30 * t; }
       else if (ty === 5){ Psize[i] *= 1 - 3 * t; }
-      Px[i] += Pvx[i] * t; Py[i] += Pvy[i] * t;
+      if (ty !== 9){ Px[i] += Pvx[i] * t; Py[i] += Pvy[i] * t; }
       if (ty === 1 && Py[i] > FLOOR){ splat(Px[i], Psize[i] * rand(1.6, 3), Pcol[i]); dead = true; }
       if ((ty === 0) && Py[i] > FLOOR){ Py[i] = FLOOR; Pvy[i] *= -0.4; }
     }
@@ -269,6 +287,11 @@ function sparks(x, y, n, spd, col){
 //  BODIES
 // =====================================================================
 const BUDDY_COLS = ['#ff8a5b', '#4fe0a2', '#b48cff', '#ffd25a', '#5cc8ff', '#ff7ab8', '#9be35a', '#ff6b6b'];
+
+// injury types: stylised marks that ride along on the body
+const WT = { BRUISE: 0, CUT: 1, HOLE: 2, CRACK: 3, SCORCH: 4, TEAR: 5, STAB: 6 };
+const BLEEDS = [0, 5, 4, 0, 0, 7, 6];           // seconds each type drips goo
+const CAP_GROUP = [2, 2, 2, 0, 0, 3, 3, 1, 1, 2, 2]; // draw layer per capsule: back arm, back leg, core, front arm
 
 // limb indices: 0 back arm, 1 front arm, 2 back leg, 3 front leg
 class Ragdoll extends Body {
@@ -328,19 +351,91 @@ class Ragdoll extends Body {
       const a = this.cap(r, j, (arm ? 5.5 : 6.8) * s), b = this.cap(j, e, (arm ? 4.8 : 5.8) * s);
       a.limb = b.limb = i; this.cLimb.push([a, b]);
     }
+    // injuries: marks stuck to the body, stored as (capsule index, position along it, side offset)
+    this.wounds = []; this.shotId = 0; this.shotHits = [0, 0, 0, 0];
+    this.ptCap = new Map();
+    this.caps.forEach((c, ci) => { if (!this.ptCap.has(c.a)) this.ptCap.set(c.a, [ci, 0]); if (!this.ptCap.has(c.b)) this.ptCap.set(c.b, [ci, 1]); });
   }
-  nX(){ return 7; }
-  wX(d, o){ d[o++] = this.hp; d[o++] = this.daze; d[o++] = this.ko ? 1 : 0; for (let i = 0; i < 4; i++) d[o++] = this.welds[i].on ? 1 : 0; return o; }
+  nX(){ return 8 + this.wounds.length * 6; }
+  wX(d, o){
+    d[o++] = this.hp; d[o++] = this.daze; d[o++] = this.ko ? 1 : 0; for (let i = 0; i < 4; i++) d[o++] = this.welds[i].on ? 1 : 0;
+    d[o++] = this.wounds.length;
+    for (const w of this.wounds){ d[o++] = w.ci; d[o++] = w.t; d[o++] = w.side; d[o++] = w.type; d[o++] = w.size; d[o++] = w.bleed; }
+    return o;
+  }
   rX(d, o){
     this.hp = d[o++]; this.daze = d[o++]; this.ko = d[o++] > 0;
     for (let i = 0; i < 4; i++){ const on = d[o++] > 0; this.welds[i].on = on; this.rootAng[i].on = on; }
+    const n = d[o++]; this.wounds = [];
+    for (let i = 0; i < n; i++){ this.wounds.push({ ci: d[o], t: d[o + 1], side: d[o + 2], type: d[o + 3], size: d[o + 4], bleed: d[o + 5] }); o += 6; }
     return o;
+  }
+  // ---- injuries ----
+  addWound(ci, t, side, type, size){
+    if (ci < 0) return null;
+    const W = this.wounds;
+    if (type === WT.BRUISE || type === WT.SCORCH || type === WT.CRACK) for (const w of W) if (w.ci === ci && w.type === type && Math.abs(w.t - t) < 0.12 && Math.abs(w.side - side) < 0.35){
+      w.size = Math.min(w.size * 1.12, 1.9); if (!this.dummy && BLEEDS[type]) w.bleed = Math.max(w.bleed, BLEEDS[type]); return w;
+    }
+    const w = { ci, t: clamp(t, 0, 1), side, type, size, bleed: this.dummy ? 0 : (BLEEDS[type] || 0) };
+    W.push(w);
+    if (W.length > 32){ const k = W.findIndex(q => q.type !== WT.TEAR); W.splice(k < 0 ? 0 : k, 1); }
+    return w;
+  }
+  woundAt(cap, wx, wy, type, size){
+    // put the mark on whichever part is drawn on top at that spot, so it's never hidden under an arm
+    let top = cap, tg = CAP_GROUP[this.caps.indexOf(cap)];
+    for (let k = 0; k < this.caps.length; k++){ const c = this.caps[k]; if (CAP_GROUP[k] <= tg) continue; if (distPtSeg(wx, wy, c)[0] <= c.r + 1){ top = c; tg = CAP_GROUP[k]; } }
+    cap = top;
+    const ci = this.caps.indexOf(cap);
+    if (cap.a === cap.b){
+      const h = this.head, n = this.neck, up = Math.atan2(h.y - n.y, h.x - n.x);
+      return this.addWound(ci, 0, wrapA(Math.atan2(wy - h.y, wx - h.x) - up), type, size);
+    }
+    const ax = cap.a.x, ay = cap.a.y, dx = cap.b.x - ax, dy = cap.b.y - ay, l2 = dx * dx + dy * dy || 1, l = Math.sqrt(l2);
+    const t = clamp(((wx - ax) * dx + (wy - ay) * dy) / l2, 0, 1);
+    const side = clamp(((wx - ax) * -dy + (wy - ay) * dx) / l / cap.r, -1, 1) * 0.8;
+    return this.addWound(ci, t, side, type, size);
+  }
+  woundPos(w){
+    const c = this.caps[w.ci];
+    if (c.a === c.b){
+      const h = this.head, n = this.neck, a = Math.atan2(h.y - n.y, h.x - n.x) + w.side, r = c.r * 0.55;
+      return [h.x + Math.cos(a) * r, h.y + Math.sin(a) * r, a];
+    }
+    const dx = c.b.x - c.a.x, dy = c.b.y - c.a.y, l = Math.hypot(dx, dy) || 1, nx = -dy / l, ny = dx / l;
+    return [c.a.x + dx * w.t + nx * w.side * c.r * 0.75, c.a.y + dy * w.t + ny * w.side * c.r * 0.75, Math.atan2(dy, dx)];
+  }
+  hurt(n){ if (!this.dummy){ this.hp -= n; if (this.hp <= 0) this.ko = true; } }
+  shot(c, x, y, dx, dy, o){
+    const head = c === this.cHead;
+    this.hurt(o.dmg * (head ? 2.2 : 1));
+    if (!this.dummy) this.daze = Math.max(this.daze, head ? 3 : 1.2);
+    this.woundAt(c, x, y, WT.HOLE, o.size || 1);
+    for (let i = 0; i < 2; i++) emit(1, x, y, dx * rand(120, 320) + rand(-60, 60), dy * rand(120, 320) - rand(20, 120), 1.2, rand(1.8, 3), this.dummy ? '#fff3d6' : this.goo);
+    if (c.limb >= 0 && o.pop && !this.lost(c.limb)){
+      if (this.shotId !== o.id){ this.shotId = o.id; this.shotHits = [0, 0, 0, 0]; }
+      if (++this.shotHits[c.limb] >= 2 || (o.dist < 90 && Math.random() < 0.35)) this.popLimb(c.limb);
+    }
+  }
+  stabbed(c, x, y){
+    this.hurt(25); if (!this.dummy) this.daze = Math.max(this.daze, 2.5);
+    this.woundAt(c, x, y, WT.STAB, 1.15);
+    gooBurst(x, y, this.dummy ? '#fff3d6' : this.goo, 4, 240);
+  }
+  slashed(c, x, y, speed){
+    this.hurt(7 + speed * 0.004);
+    this.woundAt(c, x, y, WT.CUT, clamp(speed / 1500, 0.8, 1.6));
+    gooBurst(x, y, this.dummy ? '#fff3d6' : this.goo, 2, 200);
+    if (speed > 2400 && c.limb >= 0 && !this.lost(c.limb)){ this.cut[c.limb] += 10; if (this.cut[c.limb] > 28){ this.popLimb(c.limb); this.cut[c.limb] = 0; } }
   }
   lost(i){ return !this.welds[i].on; }
   popLimb(i){ if (this.welds[i].on){ this.welds[i].on = false; this.onPop(i); } }
   onPop(i){
     this.rootAng[i].on = false; this.ko = true;
     const r = this.limbs[i][0];
+    this.addWound(i < 2 ? 1 : 2, i < 2 ? 0 : 1, 0, WT.TEAR, 1);
+    this.addWound(3 + i * 2, 0, 0, WT.TEAR, 1);
     gooBurst(r.x, r.y, this.goo, 14, 520);
     sparks(r.x, r.y, 6, 500, '#ffffff');
     const j = this.limbs[i][1];
@@ -353,13 +448,24 @@ class Ragdoll extends Body {
     const dmg = (speed - HIT) * 0.012;
     if (!this.dummy){ this.hp -= dmg; if (this.hp <= 0) this.ko = true; }
     if (speed > 2300 && !this.dummy) this.daze = Math.max(this.daze, 2.2);
-    const n = Math.min(9, ((speed - HIT) / 260) | 0);
-    if (n > 0) gooBurst(p.x, p.y, this.goo, n, 160 + speed * 0.08);
+    const n = Math.min(3, ((speed - HIT) / 700) | 0);
+    if (n > 0) gooBurst(p.x, p.y, this.goo, n, 160 + speed * 0.06);
+    if (speed > 1600){
+      const pc = this.ptCap.get(p);
+      if (pc && Math.random() < 0.7) this.addWound(pc[0], pc[1] + rand(-0.2, 0.2), pc[0] === 0 ? rand(-3, 3) : rand(-0.6, 0.6), speed > 3300 ? WT.CRACK : WT.BRUISE, clamp(speed / 2600, 0.7, 1.5));
+    }
     if (speed > 4300 && p.limb >= 0 && Math.random() < 0.55) this.popLimb(p.limb);
   }
   blast(x, y, R, pw){
     const d = Math.hypot(this.mid.x - x, this.mid.y - y), f = Math.max(0, 1 - d / R);
     if (!this.dummy){ this.hp -= 95 * f * pw; this.daze = Math.max(this.daze, 3); if (this.hp <= 0) this.ko = true; }
+    let marks = 0, near = -1, nd = 1e9;
+    for (let ci = 0; ci < this.caps.length; ci++){ const c = this.caps[ci], d = Math.hypot((c.a.x + c.b.x) / 2 - x, (c.a.y + c.b.y) / 2 - y); if (d < nd){ nd = d; near = ci; } }
+    if (near >= 0 && nd < R * 0.75){ this.addWound(near, rand(0.3, 0.7), near === 0 ? rand(-3, 3) : rand(-0.6, 0.6), WT.SCORCH, rand(1.1, 1.5)); marks++; }
+    for (let ci = 0; ci < this.caps.length && marks < 4; ci++){
+      const c = this.caps[ci], mx = (c.a.x + c.b.x) / 2, my = (c.a.y + c.b.y) / 2;
+      if (ci !== near && Math.hypot(mx - x, my - y) < R * 0.6 && Math.random() < 0.6){ this.addWound(ci, rand(0.2, 0.8), ci === 0 ? rand(-3, 3) : rand(-0.7, 0.7), Math.random() < 0.7 ? WT.SCORCH : WT.BRUISE, rand(1, 1.5)); marks++; }
+    }
     let best = -1, bd = 1e9;
     for (let i = 0; i < 4; i++){
       if (this.lost(i)) continue;
@@ -378,6 +484,7 @@ class Ragdoll extends Body {
     if (!this.dummy){ this.hp -= 0.4; if (this.hp <= 0) this.ko = true; this.daze = Math.max(this.daze, 1); }
     if (cap.limb >= 0 && !this.lost(cap.limb)){ if (++this.cut[cap.limb] > 28){ this.popLimb(cap.limb); this.cut[cap.limb] = 0; } }
     if (Math.random() < 0.18) gooBurst(p.x, p.y, this.goo, 1, 380);
+    if (Math.random() < 0.035) this.addWound(this.caps.indexOf(cap), t + rand(-0.1, 0.1), rand(-0.5, 0.5), WT.CUT, rand(1, 1.4));
   }
   stick(cap, t, spike){
     const p = t < 0.5 ? cap.a : cap.b;
@@ -389,13 +496,51 @@ class Ragdoll extends Body {
     world.links.push(mkLink(an, p, { len: 0, k: 0.5, breakAt: 36 * this.s, stick: true, owner: spike,
       onBreak: () => gooBurst(p.x, p.y, this.goo, 4, 250) }));
     if (!this.dummy){ this.hp -= 18; if (this.hp <= 0) this.ko = true; this.daze = Math.max(this.daze, 2); }
-    gooBurst(p.x, p.y, this.goo, 7, 300);
+    const pc = this.ptCap.get(p); if (pc) this.addWound(pc[0], pc[1], rand(-0.4, 0.4), WT.STAB, 1);
+    gooBurst(p.x, p.y, this.goo, 3, 300);
   }
   update(t){
     this.daze = Math.max(0, this.daze - t);
     this.blink -= t; if (this.blink < -0.12) this.blink = rand(1.5, 4.5);
     const act = !this.dummy && !this.ko && this.daze <= 0;
     for (const j of this.angles) j.mkc = act && j.on ? j.mk : 0;
+    // open wounds drip goo and slowly drain health
+    for (const w of this.wounds){
+      if (w.bleed <= 0) continue;
+      w.bleed -= t; this.hurt(1.1 * t);
+      if (Math.random() < t * 5){ const [x, y] = this.woundPos(w); emit(1, x, y, rand(-25, 25), rand(-20, 30), 1.4, rand(1.5, 2.6), this.goo); }
+    }
+  }
+  drawWounds(grp){
+    const W = this.wounds; if (!W.length) return;
+    const s = this.s;
+    for (let i = 0; i < W.length; i++){
+      const w = W[i]; if (CAP_GROUP[w.ci] !== grp || w.type === WT.TEAR) continue;
+      const [x, y, a] = this.woundPos(w), z = w.size * s, seed = w.ci * 1.7 + w.t * 5.3 + w.side * 3.1;
+      if (w.type === WT.BRUISE){
+        g.fillStyle = 'rgba(72,24,110,.38)'; g.beginPath(); g.ellipse(x, y, 6 * z, 3.8 * z, a + seed, 0, TAU); g.fill();
+        g.fillStyle = 'rgba(72,24,110,.25)'; g.beginPath(); g.ellipse(x + z, y - 0.8 * z, 3 * z, 2 * z, a, 0, TAU); g.fill();
+      } else if (w.type === WT.SCORCH){
+        g.fillStyle = 'rgba(24,16,34,.42)'; g.beginPath(); g.ellipse(x, y, 6 * z, 4.2 * z, seed, 0, TAU); g.fill();
+        g.fillStyle = 'rgba(24,16,34,.3)'; g.beginPath(); g.ellipse(x - 2 * z, y + z, 3.5 * z, 2.5 * z, seed * 2, 0, TAU); g.fill();
+      } else if (w.type === WT.CRACK){
+        g.strokeStyle = 'rgba(23,18,46,.85)'; g.lineWidth = 1.2 * s; g.beginPath();
+        for (let k = 0; k < 3; k++){
+          let px = x, py = y; const ang = seed * 2 + k * 2.1; g.moveTo(px, py);
+          for (let j = 1; j <= 3; j++){ const aa = ang + (j % 2 ? 0.55 : -0.55); px += Math.cos(aa) * 2.3 * z; py += Math.sin(aa) * 2.3 * z; g.lineTo(px, py); }
+        }
+        g.stroke();
+      } else if (w.type === WT.CUT){
+        const ca = a + Math.PI / 2 + ((seed * 7.3) % 1 - 0.5) * 0.9, L = 5.6 * z, cx = Math.cos(ca) * L, cy = Math.sin(ca) * L;
+        g.strokeStyle = OUTC; g.lineWidth = 3.6 * s * Math.min(1.3, w.size); g.beginPath(); g.moveTo(x - cx, y - cy); g.lineTo(x + cx, y + cy); g.stroke();
+        g.strokeStyle = this.dummy ? '#fff3d6' : this.goo; g.lineWidth = 1.7 * s; g.beginPath(); g.moveTo(x - cx * 0.75, y - cy * 0.75); g.lineTo(x + cx * 0.75, y + cy * 0.75); g.stroke();
+      } else {
+        const r = (w.type === WT.STAB ? 3.8 : 3) * z;
+        g.fillStyle = OUTC; g.beginPath(); g.arc(x, y, r, 0, TAU); g.fill();
+        g.fillStyle = this.dummy ? '#fff3d6' : this.goo; g.beginPath(); g.arc(x, y, r * 0.5, 0, TAU); g.fill();
+        if (w.bleed > 0){ g.strokeStyle = this.goo; g.lineWidth = 1.5 * s; g.beginPath(); g.moveTo(x, y); g.lineTo(x, y + r + 3.5 * z * Math.min(1, w.bleed)); g.stroke(); }
+      }
+    }
   }
   drawCaps(caps, col){
     g.strokeStyle = OUTC;
@@ -403,12 +548,18 @@ class Ragdoll extends Body {
     g.strokeStyle = col;
     for (const c of caps){ g.lineWidth = c.r * 2; g.beginPath(); g.moveTo(c.a.x, c.a.y); g.lineTo(c.b.x, c.b.y); g.stroke(); }
   }
-  nub(p, r){ g.fillStyle = OUTC; g.beginPath(); g.arc(p.x, p.y, r + OUT, 0, TAU); g.fill(); g.fillStyle = this.goo; g.beginPath(); g.arc(p.x, p.y, r, 0, TAU); g.fill(); }
+  nub(p, r){
+    g.fillStyle = OUTC; g.beginPath(); g.arc(p.x, p.y, r + OUT, 0, TAU); g.fill();
+    g.fillStyle = this.dummy ? '#fff3d6' : this.goo; g.beginPath();
+    for (let k = 0; k < 10; k++){ const a = k * TAU / 10, rr = k % 2 ? r * 0.62 : r * 1.05; g.lineTo(p.x + Math.cos(a) * rr, p.y + Math.sin(a) * rr); }
+    g.closePath(); g.fill();
+    g.fillStyle = OUTC; g.globalAlpha = 0.35; g.beginPath(); g.arc(p.x, p.y, r * 0.35, 0, TAU); g.fill(); g.globalAlpha = 1;
+  }
   draw(){
     const s = this.s, h = this.head, n = this.neck;
     g.lineCap = 'round'; g.lineJoin = 'round';
-    this.drawCaps(this.cLimb[0], this.back);
-    this.drawCaps(this.cLimb[2], this.back);
+    this.drawCaps(this.cLimb[0], this.back); this.drawWounds(0);
+    this.drawCaps(this.cLimb[2], this.back); this.drawWounds(1);
     if (this.lost(0)) this.nub(this.limbs[0][0], 4.5 * s);
     if (this.lost(2)) this.nub(this.limbs[2][0], 5.5 * s);
     // core silhouette: torso + front leg + head
@@ -424,6 +575,7 @@ class Ragdoll extends Body {
     g.strokeStyle = this.lt; g.lineWidth = 4 * s; g.globalAlpha = 0.55;
     g.beginPath(); g.moveTo(n.x + (this.mid.x - n.x) * 0.2, n.y + (this.mid.y - n.y) * 0.2); g.lineTo(this.mid.x, this.mid.y); g.stroke();
     g.globalAlpha = 1;
+    this.drawWounds(2);
     if (this.lost(3)) this.nub(this.limbs[3][0], 5.5 * s);
     // face
     let ux = h.x - n.x, uy = h.y - n.y; const ul = Math.hypot(ux, uy) || 1; ux /= ul; uy /= ul;
@@ -458,7 +610,7 @@ class Ragdoll extends Body {
     // head shine
     g.fillStyle = 'rgba(255,255,255,.45)'; g.beginPath(); g.arc(h.x - fx * 4 * s + ux * 5 * s, h.y - fy * 4 * s + uy * 5 * s, 2.6 * s, 0, TAU); g.fill();
     // front arm
-    this.drawCaps(this.cLimb[1], this.col);
+    this.drawCaps(this.cLimb[1], this.col); this.drawWounds(3);
     if (this.lost(1)) this.nub(this.limbs[1][0], 4.5 * s);
     // dizzy stars
     if (!this.dummy && (this.ko || this.daze > 0)){
@@ -499,8 +651,10 @@ class Crate extends Body {
     g.fillStyle = '#c4732f'; rrect(-21, -21, 42, 42, 3); g.fill();
     g.strokeStyle = '#f6c084'; g.lineWidth = 6; g.beginPath(); g.moveTo(-19, 19); g.lineTo(19, -19); g.stroke();
     g.fillStyle = '#5a3415'; for (const [x, y] of [[-24, -24], [24, -24], [24, 24], [-24, 24]]){ g.beginPath(); g.arc(x, y, 2, 0, TAU); g.fill(); }
+    this.drawMarks();
     g.restore();
   }
+  frame(){ const [a, b] = this.ring; return { x: this.o.x, y: this.o.y, a: Math.atan2(b.y - a.y, b.x - a.x) }; }
 }
 class Barrel extends Body {
   constructor(x, y){ super('barrel'); boxBody(this, x, y, 20, 28, 1.5, 19, 4); for (const p of this.pts) p.fric = 0.25; }
@@ -511,8 +665,10 @@ class Barrel extends Body {
     g.strokeStyle = '#d2c2ff'; g.lineWidth = 4;
     for (const y of [-18, 18]){ g.beginPath(); g.moveTo(-26, y); g.lineTo(26, y); g.stroke(); }
     g.fillStyle = '#5cf0b0'; g.beginPath(); g.arc(0, 0, 7, 0, TAU); g.fill(); g.fillStyle = OUTC; g.beginPath(); g.arc(0, 0, 2.5, 0, TAU); g.fill();
+    this.drawMarks();
     g.restore();
   }
+  frame(){ const [a, b] = this.ring; return { x: this.o.x, y: this.o.y, a: Math.atan2(b.y - a.y, b.x - a.x) }; }
 }
 class Ball extends Body {
   constructor(x, y){ super('ball'); const p = this.pt(x, y, 0.8, 18); p.bounce = 0.72; p.fric = 0.015; this.p = p; this.rot = 0; this.cap(p, p, 18); }
@@ -539,7 +695,9 @@ class Plank extends Body {
     const dx = b.x - a.x, dy = b.y - a.y, l = Math.hypot(dx, dy) || 1, nx = -dy / l * 3, ny = dx / l * 3;
     g.moveTo(a.x + nx + dx * 0.1, a.y + ny + dy * 0.1); g.lineTo(a.x + nx + dx * 0.55, a.y + ny + dy * 0.55);
     g.moveTo(a.x - nx + dx * 0.4, a.y - ny + dy * 0.4); g.lineTo(a.x - nx + dx * 0.9, a.y - ny + dy * 0.9); g.stroke();
+    if (this.marks){ const f = this.frame(); g.save(); g.translate(f.x, f.y); g.rotate(f.a); this.drawMarks(); g.restore(); }
   }
+  frame(){ return { x: (this.a.x + this.b.x) / 2, y: (this.a.y + this.b.y) / 2, a: Math.atan2(this.b.y - this.a.y, this.b.x - this.a.x) }; }
 }
 class Bomb extends Body {
   constructor(x, y){ super('bomb'); const p = this.pt(x, y, 1.4, 13); p.bounce = 0.25; p.fric = 0.08; this.p = p; this.fuse = 3; this.cap(p, p, 13); }
@@ -694,6 +852,200 @@ class Fan extends Body {
   }
 }
 
+// ---------- weapons ---------------------------------------------------
+let SHOT = 0;
+const GUNS = {
+  shotgun: { type: 'shotgun', len: 80, m: 1.1, r: 5, pellets: 8, spread: 0.13, range: 900, dmg: 7, imp: 700, pop: true, cool: 0.75, recoil: 900, kick: 700, shake: 9, hole: 1, flash: 26,
+    art(gun){
+      g.lineWidth = OUT * 0.8; g.strokeStyle = OUTC; g.lineJoin = 'round';
+      g.fillStyle = '#c47a3c'; g.beginPath(); g.moveTo(-43, -3); g.lineTo(-14, -5); g.lineTo(-14, 5); g.lineTo(-43, 10); g.closePath(); g.fill(); g.stroke();
+      g.fillStyle = '#8c4f24'; g.beginPath(); g.moveTo(-16, 3); g.lineTo(-10, 3); g.lineTo(-14, 13); g.lineTo(-20, 12); g.closePath(); g.fill(); g.stroke();
+      g.fillStyle = '#3d4370'; rrect(-15, -6, 25, 11, 2); g.fill(); g.stroke();
+      g.fillStyle = '#5b63a0'; rrect(8, -5.5, 35, 5, 1.5); g.fill(); g.stroke();
+      g.fillStyle = '#3d4370'; rrect(8, -0.5, 27, 4, 1.5); g.fill(); g.stroke();
+      g.fillStyle = '#d99550'; rrect(13, -1.5, 14, 7, 2); g.fill(); g.stroke();
+      g.lineWidth = 1.6; g.beginPath(); g.arc(-7, 6, 3.2, 0, Math.PI); g.stroke();
+      if (gun.flash > 0){ g.fillStyle = '#ffe66b'; g.beginPath(); g.moveTo(43, -7); g.lineTo(62, -4); g.lineTo(74, -3); g.lineTo(62, 0); g.lineTo(43, 2); g.closePath(); g.fill(); }
+    } },
+  pistol: { type: 'pistol', len: 32, m: 0.7, r: 5, pellets: 1, spread: 0.012, range: 1300, dmg: 30, imp: 1300, pop: false, cool: 0.22, recoil: 500, kick: 600, shake: 3, hole: 0.9, flash: 16,
+    art(gun){
+      g.lineWidth = OUT * 0.8; g.strokeStyle = OUTC; g.lineJoin = 'round';
+      g.fillStyle = '#2f3563'; g.beginPath(); g.moveTo(-14, 0); g.lineTo(-5, 0); g.lineTo(-8, 15); g.lineTo(-17, 14); g.closePath(); g.fill(); g.stroke();
+      g.lineWidth = 1.6; g.beginPath(); g.arc(-2, 2, 3, 0, Math.PI); g.stroke(); g.lineWidth = OUT * 0.8;
+      g.fillStyle = '#5b63a0'; rrect(-16, -7, 34, 8, 2); g.fill(); g.stroke();
+      g.strokeStyle = 'rgba(255,255,255,.35)'; g.lineWidth = 1; for (let i = 0; i < 3; i++){ g.beginPath(); g.moveTo(-12 + i * 3, -6); g.lineTo(-12 + i * 3, -1); g.stroke(); }
+      g.fillStyle = '#ffd25a'; g.fillRect(13, -9, 2.5, 2.5);
+      if (gun.flash > 0){ g.fillStyle = '#ffe66b'; g.beginPath(); g.moveTo(18, -6); g.lineTo(32, -3); g.lineTo(18, 0); g.closePath(); g.fill(); }
+    } }
+};
+function ensureCaps(){ if (world.dirty){ capList = []; for (const b of world.bodies) for (const c of b.caps) capList.push(c); world.dirty = false; } }
+// ray vs every capsule + the room; returns first thing hit
+function raycast(x0, y0, dx, dy, range, ignore){
+  ensureCaps();
+  const x1 = x0 + dx * range, y1 = y0 + dy * range;
+  const mnx = Math.min(x0, x1), mxx = Math.max(x0, x1), mny = Math.min(y0, y1), mxy = Math.max(y0, y1);
+  let best = null, bs = 1, bt = 0;
+  for (const c of capList){
+    if (c.body === ignore) continue;
+    const r = c.r;
+    if (Math.max(c.a.x, c.b.x) + r < mnx || Math.min(c.a.x, c.b.x) - r > mxx || Math.max(c.a.y, c.b.y) + r < mny || Math.min(c.a.y, c.b.y) - r > mxy) continue;
+    closestSS(x0, y0, x1, y1, c.a.x, c.a.y, c.b.x, c.b.y);
+    const s = CS, t = CT, px = x0 + (x1 - x0) * s, py = y0 + (y1 - y0) * s, qx = c.a.x + (c.b.x - c.a.x) * t, qy = c.a.y + (c.b.y - c.a.y) * t;
+    const d = Math.hypot(px - qx, py - qy);
+    if (d < r){ const se = Math.max(0, s - Math.sqrt(r * r - d * d) / range); if (se < bs){ bs = se; best = c; bt = t; } }
+  }
+  let ws = 1;
+  if (dy > 1e-6){ const s = (FLOOR - y0) / (dy * range); if (s >= 0 && s < ws) ws = s; }
+  if (dy < -1e-6){ const s = (CEIL - y0) / (dy * range); if (s >= 0 && s < ws) ws = s; }
+  if (dx < -1e-6){ const s = (WALL_L - x0) / (dx * range); if (s >= 0 && s < ws) ws = s; }
+  if (dx > 1e-6){ const s = (WALL_R - x0) / (dx * range); if (s >= 0 && s < ws) ws = s; }
+  if (best && bs <= ws) return { cap: best, t: bt, x: x0 + dx * range * bs, y: y0 + dy * range * bs, dist: range * bs };
+  return { cap: null, x: x0 + dx * range * ws, y: y0 + dy * range * ws, dist: range * ws, world: ws < 1 };
+}
+function bulletHit(h, dx, dy, o){
+  if (!h.cap){ if (h.world) sparks(h.x, h.y, 3, 400, '#ffffff'); return; }
+  const c = h.cap, b = c.body;
+  if (!b.static){
+    const v = o.imp * dt;
+    const parts = c.a === c.b ? [[c.a, 1]] : [[c.a, 1 - h.t], [c.b, h.t]];
+    for (const [p, w] of parts) if (p.w > 0){ const k = v * w * Math.min(1.6, Math.sqrt(p.im)); p.px -= dx * k; p.py -= dy * k; }
+    b.wake();
+  }
+  if (b.shot) b.shot(c, h.x, h.y, dx, dy, o);
+  else { sparks(h.x, h.y, 4, 500, b.static ? '#ffffff' : '#f6c084'); b.mark(h.x, h.y); }
+  if (b instanceof Bomb) b.fuse = Math.min(b.fuse, 0.05);
+  if (b instanceof Grenade){ b.armed = true; b.fuse = Math.min(b.fuse, 0.05); }
+}
+class Gun extends Body {
+  constructor(x, y, spec){
+    super(spec.type); this.spec = spec;
+    const L = spec.len / 2, dir = x > 0 ? -1 : 1;
+    const b = this.pt(x - L * dir, y, spec.m, spec.r), m = this.pt(x + L * dir, y, spec.m, spec.r);
+    b.fric = m.fric = 0.3; this.ln(b, m); this.cap(b, m, spec.r);
+    this.butt = b; this.muz = m; this.cd = 0; this.flash = 0;
+  }
+  onTap(){ this.fire(); return true; }
+  update(t){ this.cd = Math.max(0, this.cd - t); this.flash = Math.max(0, this.flash - t); }
+  fire(){
+    if (this.cd > 0) return false;
+    const o = this.spec; this.cd = o.cool; this.flash = 0.07;
+    const b = this.butt, m = this.muz;
+    let dx = m.x - b.x, dy = m.y - b.y; const l = Math.hypot(dx, dy) || 1; dx /= l; dy /= l;
+    const mx = m.x + dx * 6, my = m.y + dy * 6, id = ++SHOT, base = Math.atan2(dy, dx);
+    for (let i = 0; i < o.pellets; i++){
+      const a = base + rand(-1, 1) * o.spread, ex = Math.cos(a), ey = Math.sin(a);
+      const h = raycast(mx, my, ex, ey, o.range, this);
+      emit(9, mx, my, h.x, h.y, 0.08, o.pellets > 1 ? 1.4 : 2.2, '#fff3b0');
+      const close = h.dist < 180;
+      bulletHit(h, ex, ey, { dmg: o.dmg, imp: o.imp * (close ? 1.4 : 1), pop: o.pop && close, id, size: o.hole, dist: h.dist });
+    }
+    emit(7, mx, my, 0, 0, 0.07, o.flash, '#fff');
+    for (let i = 0; i < 4; i++) emit(2, mx + dx * 6, my + dy * 6, dx * rand(40, 120) + rand(-30, 30), dy * rand(40, 120) - rand(10, 40), rand(0.4, 0.8), rand(5, 9), '');
+    sparks(mx, my, 5, 700, '#ffe66b');
+    const sg = dx >= 0 ? 1 : -1;
+    emit(0, (b.x + m.x) / 2, (b.y + m.y) / 2, -dx * rand(60, 140) + dy * sg * 40, -rand(150, 260), 0.7, 2.6, '#ffcf5a');
+    if (!this.frozen){
+      const k = o.recoil * dt, up = o.kick * dt, nx = dy * sg, ny = -dx * sg;
+      b.px += dx * k; b.py += dy * k; m.px += dx * k - nx * up; m.py += dy * k - ny * up;
+      this.wake();
+    }
+    shake = Math.min(30, shake + o.shake);
+    return true;
+  }
+  draw(){
+    const b = this.butt, m = this.muz;
+    localFrame(b, m, { x: (b.x + m.x) / 2, y: (b.y + m.y) / 2 });
+    if (m.x < b.x) g.scale(1, -1);
+    this.spec.art(this);
+    g.restore();
+    // faint aiming laser
+    let dx = m.x - b.x, dy = m.y - b.y; const l = Math.hypot(dx, dy) || 1; dx /= l; dy /= l;
+    g.strokeStyle = 'rgba(255,95,109,.28)'; g.lineWidth = 1.5; g.setLineDash([4, 6]);
+    g.beginPath(); g.moveTo(m.x + dx * 8, m.y + dy * 8); g.lineTo(m.x + dx * 170, m.y + dy * 170); g.stroke(); g.setLineDash([]);
+  }
+}
+class Knife extends Body {
+  constructor(x, y){
+    super('knife');
+    const tip = this.pt(x, y + 30, 0.35, 3.5), butt = this.pt(x, y - 30, 0.45, 4);
+    tip.fric = butt.fric = 0.3; this.ln(tip, butt); this.cap(tip, butt, 3.5, 'knife');
+    this.tip = tip; this.butt = butt; this.ignore = null; this.cd = 0;
+  }
+  update(t){
+    this.cd = Math.max(0, this.cd - t);
+    let ig = null; for (const l of world.links) if (l.knife === this && l.on){ ig = l.b.body; break; }
+    this.ignore = ig;
+    // grabbing a stuck knife and dragging it ~45px yanks it out (a hand is "infinitely strong", so no stretch test)
+    if (ig && grab && grab.body === this){
+      if (!this.pullFrom) this.pullFrom = { x: grab.tx, y: grab.ty };
+      else if (Math.hypot(grab.tx - this.pullFrom.x, grab.ty - this.pullFrom.y) > 45){
+        let first = null;
+        for (const l of world.links) if (l.knife === this && l.on){ l.on = false; first = first || l; }
+        if (first && first.onBreak) first.onBreak();
+        this.ignore = null; this.pullFrom = null; this.cd = 0.4;
+      }
+    } else this.pullFrom = null;
+  }
+  stab(O){
+    const ob = O.body, tip = this.tip, butt = this.butt;
+    const pts = O.a === O.b ? [O.a] : [O.a, O.b];
+    const grp = [];
+    const onBreak = () => { for (const l of grp) l.on = false; this.ignore = null; gooBurst(tip.x, tip.y, ob.goo || '#f6c084', 3, 220); };
+    for (const q of pts) grp.push(mkLink(tip, q, { breakAt: 9, k: 0.3, onBreak }));
+    const far = pts.length > 1 && Math.hypot(pts[0].x - butt.x, pts[0].y - butt.y) < Math.hypot(pts[1].x - butt.x, pts[1].y - butt.y) ? pts[1] : pts[0];
+    grp.push(mkLink(butt, far, { breakAt: 9, k: 0.3, onBreak }));
+    for (const l of grp){ l.knife = this; world.links.push(l); }
+    this.ignore = ob;
+  }
+  draw(){
+    const t = this.tip, b = this.butt;
+    localFrame(b, t, { x: (b.x + t.x) / 2, y: (b.y + t.y) / 2 });
+    if (t.x < b.x) g.scale(1, -1);
+    g.lineWidth = OUT * 0.8; g.strokeStyle = OUTC; g.lineJoin = 'round';
+    g.fillStyle = '#e6ebff'; g.beginPath(); g.moveTo(-4, -5); g.lineTo(24, -5); g.lineTo(35, -1); g.lineTo(24, 4); g.lineTo(-4, 4); g.closePath(); g.fill(); g.stroke();
+    g.strokeStyle = '#ffffff'; g.lineWidth = 1.2; g.beginPath(); g.moveTo(0, 2); g.lineTo(24, 2); g.stroke();
+    g.strokeStyle = OUTC; g.lineWidth = OUT * 0.8;
+    g.fillStyle = '#ffd25a'; rrect(-8, -8, 5, 16, 1.5); g.fill(); g.stroke();
+    g.fillStyle = '#ff5f6d'; rrect(-34, -4.5, 27, 9, 4); g.fill(); g.stroke();
+    g.fillStyle = OUTC; for (const x of [-26, -16]){ g.beginPath(); g.arc(x, 0, 1.4, 0, TAU); g.fill(); }
+    g.restore();
+  }
+}
+class Grenade extends Body {
+  constructor(x, y){ super('grenade'); const p = this.pt(x, y, 0.9, 10); p.bounce = 0.35; p.fric = 0.1; this.p = p; this.cap(p, p, 10); this.armed = false; this.fuse = 2.2; this.rot = 0; }
+  nX(){ return 2; } wX(d, o){ d[o++] = this.armed ? 1 : 0; d[o++] = this.fuse; return o; } rX(d, o){ this.armed = d[o++] > 0; this.fuse = d[o++]; return o; }
+  arm(){ if (!this.armed){ this.armed = true; this.fuse = 2.2; sparks(this.p.x, this.p.y - 12, 4, 200, '#cfd6ef'); } }
+  onTap(){ if (!this.armed){ this.arm(); toast('Pin pulled! 2 seconds…'); } return true; }
+  update(t){
+    this.rot += (this.p.x - this.p.px) * SUB / 10;
+    if (!this.armed) return;
+    this.fuse -= t;
+    if (this.fuse <= 0){ const x = this.p.x, y = this.p.y; removeBody(this); explode(x, y, 0.8); shrapnel(x, y); }
+  }
+  draw(){
+    const p = this.p;
+    g.save(); g.translate(p.x, p.y); g.rotate(this.rot);
+    g.lineWidth = OUT * 0.8; g.strokeStyle = OUTC;
+    g.fillStyle = '#7d8a3c'; g.beginPath(); g.ellipse(0, 1, 9.5, 11, 0, 0, TAU); g.fill(); g.stroke();
+    g.strokeStyle = 'rgba(23,18,46,.45)'; g.lineWidth = 1.2; g.beginPath();
+    for (const y of [-4, 2, 8]){ g.moveTo(-8, y); g.lineTo(8, y); } g.moveTo(-3.5, -9); g.lineTo(-3.5, 11); g.moveTo(3.5, -9); g.lineTo(3.5, 11); g.stroke();
+    g.strokeStyle = OUTC; g.lineWidth = OUT * 0.8; g.fillStyle = '#9aa0c8'; rrect(-4, -14, 8, 5, 1.5); g.fill(); g.stroke();
+    g.fillStyle = '#b8bfe6'; g.beginPath(); g.moveTo(3, -13); g.lineTo(9, -11); g.lineTo(8, 2); g.lineTo(6, 2); g.lineTo(6.5, -9); g.closePath(); g.fill(); g.stroke();
+    if (!this.armed){ g.strokeStyle = '#ffd25a'; g.lineWidth = 1.8; g.beginPath(); g.arc(-7, -13, 3.5, 0, TAU); g.stroke(); }
+    else if (Math.sin(realTime * (this.fuse < 0.8 ? 40 : 16)) > 0){ g.fillStyle = '#ff5f6d'; g.beginPath(); g.arc(0, 1, 3, 0, TAU); g.fill(); }
+    g.restore();
+  }
+}
+function shrapnel(x, y){
+  const id = ++SHOT;
+  for (let i = 0; i < 24; i++){
+    const a = i / 24 * TAU + rand(-0.1, 0.1), dx = Math.cos(a), dy = Math.sin(a);
+    const h = raycast(x, y, dx, dy, 280, null);
+    emit(9, x, y, h.x, h.y, 0.07, 1.2, '#ffd25a');
+    if (h.cap) bulletHit(h, dx, dy, { dmg: 7, imp: 300, pop: false, id, size: 0.8 });
+  }
+}
+
 // ---------- spawn catalogue -------------------------------------------
 const ITEMS = {
   buddies: [
@@ -708,6 +1060,12 @@ const ITEMS = {
     { id: 'barrel', name: 'Barrel', desc: 'Heavy drum', make: (x, y) => new Barrel(x, y) },
     { id: 'dummy', name: 'Test Dummy', desc: 'Never gets tired', make: (x, y) => new Ragdoll(x, y, { dummy: true, col: '#e9d8a6', m: 1.2 }) }
   ],
+  weapons: [
+    { id: 'knife', name: 'Knife', desc: 'Stabs & sticks in', make: (x, y) => new Knife(x, y) },
+    { id: 'shotgun', name: 'Shotgun', desc: 'Tap to fire · spread', make: (x, y) => new Gun(x, y, GUNS.shotgun) },
+    { id: 'pistol', name: 'Pistol', desc: 'Tap to fire · precise', make: (x, y) => new Gun(x, y, GUNS.pistol) },
+    { id: 'grenade', name: 'Grenade', desc: 'Throw or tap: 2s', make: (x, y) => new Grenade(x, y) }
+  ],
   hazards: [
     { id: 'bomb', name: 'Bomb', desc: '3s fuse, chains', make: (x, y) => new Bomb(x, y) },
     { id: 'spikes', name: 'Spike Strip', desc: 'Sticky spikes', snap: true, make: (x, y) => new Spikes(x, y) },
@@ -719,7 +1077,7 @@ const ITEMS = {
     { id: 'fan', name: 'Fan', desc: 'Tap: aim / off', snap: true, make: (x, y) => new Fan(x, y) }
   ]
 };
-const CATS = [['buddies', 'Buddies'], ['props', 'Props'], ['hazards', 'Hazards'], ['machines', 'Machines']];
+const CATS = [['buddies', 'Buddies'], ['props', 'Props'], ['weapons', 'Weapons'], ['hazards', 'Hazards'], ['machines', 'Machines']];
 const ITEM_BY_ID = {};
 for (const c in ITEMS) for (const it of ITEMS[c]) ITEM_BY_ID[it.id] = it;
 
@@ -731,7 +1089,7 @@ function addBody(b){ world.bodies.push(b); world.dirty = true; return b; }
 function removeBody(b){
   const i = world.bodies.indexOf(b); if (i < 0) return;
   world.bodies.splice(i, 1);
-  world.links = world.links.filter(l => l.a.body !== b && l.b.body !== b && l.owner !== b);
+  world.links = world.links.filter(l => l.a.body !== b && l.b.body !== b && l.owner !== b && l.knife !== b);
   world.dirty = true; wakeAll();
   if (grab && grab.body === b) grab = null;
   if (ropeStart && ropeStart.body === b) ropeStart = null;
@@ -750,6 +1108,9 @@ function spawn(id, x, y, quiet){
   b.translate(dx, dy);
   addBody(b); spawnStack.push(b);
   if (!quiet && id === 'thruster' && !spawn.thrTip){ spawn.thrTip = 1; toast('Tap the Thruster with Grab to fire it. Rope it to stuff!', 2600); }
+  if (!quiet && (id === 'shotgun' || id === 'pistol') && !spawn.gunTip){ spawn.gunTip = 1; toast('Tap the gun with Grab to fire (F fires all). Pin it for a turret!', 3000); }
+  if (!quiet && id === 'grenade' && !spawn.grTip){ spawn.grTip = 1; toast('Fling it or tap it to pull the pin', 2400); }
+  if (!quiet && id === 'knife' && !spawn.knTip){ spawn.knTip = 1; toast('Drop or throw it tip-first to stick it in. Drag to pull it out.', 2800); }
   return b;
 }
 function undoSpawn(){
@@ -782,6 +1143,7 @@ function explode(x, y, pw){
     }
     if (b.blast) b.blast(x, y, R, pw);
     if (b instanceof Bomb){ const d = Math.hypot(b.p.x - x, b.p.y - y); if (d < R) b.fuse = Math.min(b.fuse, 0.1 + d / R * 0.25); }
+    if (b instanceof Grenade){ const d = Math.hypot(b.p.x - x, b.p.y - y); if (d < R){ b.armed = true; b.fuse = Math.min(b.fuse, 0.1 + d / R * 0.25); } }
   }
   for (const l of world.links){ if (l.stick && Math.hypot(l.a.x - x, l.a.y - y) < R * 0.6) l.on = false; }
   emit(7, x, y, 0, 0, 0.18, R * 0.55, '#fff');
@@ -809,6 +1171,7 @@ function solveLink(l){
   }
   const d = Math.sqrt(dx * dx + dy * dy);
   if (l.rope && d <= l.len) return;
+  if (l.breakAt && d - l.len > l.breakAt){ l.on = false; if (l.onBreak) l.onBreak(); return; }
   if (ws === 0 || d < 1e-6) return;
   const df = (d - l.len) / (d * ws) * l.k;
   a.x += dx * df * a.w; a.y += dy * df * a.w; b.x -= dx * df * b.w; b.y -= dy * df * b.w;
@@ -948,16 +1311,31 @@ function capCap(A, B){
     if (speed > 1700) sparks((c1x + c2x) / 2, (c1y + c2y) / 2, 3, speed * 0.25);
     if (speed > 3000) shake = Math.min(30, shake + 3);
   }
-  if (A.kind) special(A, B, -nx, -ny, t, speed);
-  if (B.kind) special(B, A, nx, ny, s, speed);
+  if (A.kind) special(A, B, -nx, -ny, t, speed, s);
+  if (B.kind) special(B, A, nx, ny, s, speed, t);
 }
 // H = hazard capsule, O = other; n points from H to O; tp = param along O
-function special(H, O, nx, ny, tp, speed){
+function special(H, O, nx, ny, tp, speed, hp){
   const hb = H.body, ob = O.body;
   if (ob.static || ob.frozen) return;
+  if (H.kind === 'knife'){
+    if (hb.ignore === ob || hb.cd > 0) return;
+    const tip = hb.tip, butt = hb.butt;
+    let ux = tip.x - butt.x, uy = tip.y - butt.y; const ul = Math.hypot(ux, uy) || 1; ux /= ul; uy /= ul;
+    const op = (O.a === O.b || tp < 0.5) ? O.a : O.b;
+    const rvx = tip.ivx * (1 - hp) + butt.ivx * hp - op.ivx, rvy = tip.ivy * (1 - hp) + butt.ivy * hp - op.ivy;
+    const rel = Math.hypot(rvx, rvy) / dt, along = (rvx * ux + rvy * uy) / dt;
+    const cx = tip.x + (butt.x - tip.x) * hp, cy = tip.y + (butt.y - tip.y) * hp;
+    const stabbable = ob instanceof Ragdoll || ob.type === 'crate' || ob.type === 'barrel' || ob.type === 'plank';
+    if (hp < 0.25 && along > 380 && ux * nx + uy * ny > 0.45 && stabbable){
+      hb.stab(O); hb.cd = 0.3;
+      if (ob.stabbed) ob.stabbed(O, tip.x, tip.y); else { sparks(tip.x, tip.y, 4, 300, '#f6c084'); ob.mark(tip.x, tip.y); }
+    } else if (hp < 0.7 && rel > 650 && ob.slashed){ ob.slashed(O, cx, cy, rel); hb.cd = 0.12; }
+    return;
+  }
   if (H.kind === 'saw'){
     if (!hb.on) return;
-    const tx = -ny * hb.dir, ty = nx * hb.dir, k = 130 * dt, ko = 40 * dt;
+    const tx = -ny * hb.dir, ty = nx * hb.dir, k = 46800 * dt2, ko = 14400 * dt2;
     for (const p of (O.a === O.b ? [O.a] : [O.a, O.b])){ if (p.w > 0){ p.px -= tx * k + nx * ko; p.py -= ty * k + ny * ko; } }
     if (ob.sawHit) ob.sawHit(O, tp);
     hb.cutting = 0.15;
@@ -991,6 +1369,7 @@ function collide(){
       const B = L[j];
       if (B.minx > mx) break;
       if (A.body === B.body || B.miny > A.maxy || B.maxy < A.miny) continue;
+      if (A.body.ignore === B.body || B.body.ignore === A.body) continue;
       if (A.a.w + A.b.w + B.a.w + B.b.w === 0) continue;
       capCap(A, B);
     }
@@ -1020,7 +1399,7 @@ function applyGrab(){
   const p = grab.p;
   if (p.pin){ p.pinX = grab.tx; p.pinY = grab.ty; return; }
   let mx = (grab.tx - p.x) * 0.3, my = (grab.ty - p.y) * 0.3;
-  const m = Math.hypot(mx, my), MAXG = 26;
+  const m = Math.hypot(mx, my), MAXG = 26 * Math.sqrt(timeScale);
   if (m > MAXG){ mx *= MAXG / m; my *= MAXG / m; }
   p.x += mx; p.y += my;
 }
@@ -1183,8 +1562,10 @@ function pickCap(wx, wy, tolPx){
   const tol = tolPx / cam.z;
   let best = null, bd = 1e9, bt = 0;
   for (let i = capList.length - 1; i >= 0; i--){
-    const c = capList[i], [d, t] = distPtSeg(wx, wy, c), e = d - c.r;
-    if (e < tol && e < bd){ bd = e; best = c; bt = t; }
+    const c = capList[i], [d, t] = distPtSeg(wx, wy, c);
+    if (d - c.r >= tol) continue;
+    const sc = d / (c.r + 4);   // closest axis wins, so thin things (knives) on top of fat ones stay grabbable
+    if (sc < bd){ bd = sc; best = c; bt = t; }
   }
   return best ? { cap: best, t: bt } : null;
 }
@@ -1223,7 +1604,7 @@ function onDown(e){
     if (h){
       const c = h.cap, b = c.body, p = (c.a === c.b || h.t < 0.5) ? c.a : c.b;
       if (b.static || b.frozen) grab = { body: b, p, static: true, lx: w.x, ly: w.y, tx: w.x, ty: w.y };
-      else grab = { body: b, p, static: false, tx: w.x, ty: w.y };
+      else grab = { body: b, p, static: false, tx: p.x, ty: p.y, ox: p.x - w.x, oy: p.y - w.y };   // keep the offset: nothing jumps when grabbed
       action.grab = true;
     }
   }
@@ -1249,7 +1630,7 @@ function onMove(e){
     if (Math.hypot(e.clientX - action.sx, e.clientY - action.sy) > 9) action.moved = true;
     if (grab){
       if (grab.static){ grab.body.translate(w.x - grab.lx, w.y - grab.ly); grab.lx = w.x; grab.ly = w.y; world.dirty = true; wakeAll(); }
-      grab.tx = w.x; grab.ty = w.y;
+      if (grab.static){ grab.tx = w.x; grab.ty = w.y; } else { grab.tx = w.x + grab.ox; grab.ty = w.y + grab.oy; }
     }
   }
 }
@@ -1267,7 +1648,10 @@ function onUp(e){
   const tap = !action.moved && performance.now() - action.t < 450 && e.type !== 'pointercancel';
   const w = toWorld(e.clientX, e.clientY);
   if (grab){
-    if (tap && grab.body.onTap && world.bodies.includes(grab.body)) grab.body.onTap();
+    const gb = grab.body;
+    if (tap && world.bodies.includes(gb)) gb.onTap();
+    else if (!tap && gb instanceof Grenade) gb.arm();
+    if (!grab.static){ const vm = 8000 * dt; for (const q of gb.pts){ const vx = q.x - q.px, vy = q.y - q.py, v = Math.hypot(vx, vy); if (v > vm){ q.px = q.x - vx * vm / v; q.py = q.y - vy * vm / v; } } }
     grab = null;
   }
   if (tap && !rewinding) doTap(w.x, w.y, action.touch);
@@ -1385,7 +1769,8 @@ document.querySelectorAll('.tool[data-tool]').forEach(b => b.addEventListener('c
   if (b.dataset.tool === 'spawn') toggleMenu(); else { setTool(b.dataset.tool); hideMenu(); }
 }));
 function togglePause(){ paused = !paused; $('bPause').classList.toggle('on', paused); $('bPause').textContent = paused ? '▶' : '❚❚'; toast(paused ? 'Paused (drag to pose)' : 'Resumed'); }
-function toggleSlow(){ setTimeScale(timeScale === 1 ? 0.25 : 1); $('bSlow').classList.toggle('on', timeScale < 1); toast(timeScale < 1 ? 'Slow-mo 🐢' : 'Normal speed'); }
+function toggleSlow(){ tsTarget = tsTarget === 1 ? SLOWMO : 1; $('bSlow').classList.toggle('on', tsTarget < 1); toast(tsTarget < 1 ? 'Slow-mo 🐢 (10× slower)' : 'Normal speed'); }
+function fireAll(){ let n = 0; for (const b of world.bodies.slice()) if (b instanceof Gun){ b.fire(); n++; } if (!n) toast('No guns to fire. Find them in Spawn → Weapons'); }
 function toggleHelp(v){ $('help').classList.toggle('hidden', v === undefined ? !$('help').classList.contains('hidden') : !v); }
 $('bPause').onclick = togglePause;
 $('bSlow').onclick = toggleSlow;
@@ -1415,6 +1800,7 @@ addEventListener('keydown', e => {
     case 'e': case 'q': toggleMenu(); break;
     case ' ': e.preventDefault(); togglePause(); break;
     case 's': toggleSlow(); break;
+    case 'f': fireAll(); break;
     case 'z': undoSpawn(); break;
     case 'c': clearAll(); break;
     case 'r': startRewind(); break;
@@ -1539,6 +1925,7 @@ function drawParticles(){
     else if (ty === 5){ g.globalAlpha = a; g.fillStyle = Pcol[i]; g.beginPath(); g.arc(x, y, Psize[i], 0, TAU); g.fill(); }
     else if (ty === 6){ g.globalAlpha = a * 0.3; g.strokeStyle = '#fff'; g.lineWidth = 2; g.beginPath(); g.moveTo(x, y); g.lineTo(x - Pvx[i] * 0.04, y - Pvy[i] * 0.04); g.stroke(); }
     else if (ty === 7){ g.globalAlpha = a * 0.85; g.fillStyle = '#fff6d0'; g.beginPath(); g.arc(x, y, Psize[i] * (1.2 - a * 0.4), 0, TAU); g.fill(); }
+    else if (ty === 9){ g.globalAlpha = a; g.strokeStyle = Pcol[i]; g.lineWidth = Psize[i]; g.beginPath(); g.moveTo(x, y); g.lineTo(Pvx[i], Pvy[i]); g.stroke(); }
   }
   g.globalAlpha = 1;
 }
@@ -1559,6 +1946,11 @@ function render(){
     g.textAlign = 'center'; g.fillText('◀◀ FLOPBACK', W / 2, H * 0.3);
     g.font = '700 14px ui-rounded,system-ui,sans-serif';
     g.fillText((hist.count / 60).toFixed(1) + 's of tape left', W / 2, H * 0.3 + 26);
+  } else if (timeScale < 0.95 && !paused){
+    const k = (1 - timeScale) / (1 - SLOWMO);
+    g.fillStyle = 'rgba(80,150,255,' + (0.1 * k).toFixed(3) + ')'; g.fillRect(0, 0, W, H);
+    g.globalAlpha = k; g.fillStyle = '#bfe0ff'; g.font = '900 16px ui-rounded,system-ui,sans-serif'; g.textAlign = 'center';
+    g.fillText('🐢 SLOW-MO', W / 2, H * 0.24); g.globalAlpha = 1;
   } else if (paused){
     g.fillStyle = 'rgba(255,255,255,.85)'; g.font = '900 18px ui-rounded,system-ui,sans-serif'; g.textAlign = 'center';
     g.fillText('❚❚ PAUSED', W / 2, H * 0.24);
@@ -1591,6 +1983,11 @@ function loop(now){
   if (heldKeys.has('ArrowLeft')) cam.x -= ps; if (heldKeys.has('ArrowRight')) cam.x += ps;
   if (heldKeys.has('ArrowUp')) cam.y -= ps; if (heldKeys.has('ArrowDown')) cam.y += ps;
   if (heldKeys.size) clampCam();
+  if (timeScale !== tsTarget){
+    let n = timeScale + (tsTarget - timeScale) * Math.min(1, fdt * 7);
+    if (Math.abs(n - tsTarget) < 0.004) n = tsTarget;
+    setTimeScale(n);
+  }
   const t0 = performance.now();
   if (rewinding){
     rewindHeld += fdt; rewindAcc += fdt * (rewindHeld > 1.5 ? 2 : 1);
@@ -1629,7 +2026,7 @@ window.FW = {
   physicsFrame, record, toScreen, toWorld, togglePause, toggleSlow, resetCam,
   step(n){ for (let i = 0; i < n; i++){ physicsFrame(); record(); } },
   get nanRescues(){ return nanRescues; }, get tool(){ return tool; }, get grab(){ return grab; },
-  get timeScale(){ return timeScale; }, get paused(){ return paused; }, get rewinding(){ return rewinding; },
+  get timeScale(){ return timeScale; }, get tsTarget(){ return tsTarget; }, fireAll, Gun, Knife, Grenade, raycast, get paused(){ return paused; }, get rewinding(){ return rewinding; },
   MAX_OBJ, FLOOR
 };
 })();
