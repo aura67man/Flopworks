@@ -6,6 +6,7 @@
 <meta name="theme-color" content="#11163a">
 <meta name="description" content="Flopworks: a floppy 2D ragdoll physics sandbox. Spawn, fling, explode, then hold Flopback to rewind the chaos.">
 <title>Flopworks</title>
+<link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns=&quot;http://www.w3.org/2000/svg&quot; viewBox=&quot;0 0 64 64&quot;%3E%3Crect width=&quot;64&quot; height=&quot;64&quot; rx=&quot;14&quot; fill=&quot;%231d2358&quot;/%3E%3Cpath d=&quot;M16 52 30 34 46 50&quot; fill=&quot;none&quot; stroke=&quot;%2317122e&quot; stroke-width=&quot;17&quot; stroke-linecap=&quot;round&quot; stroke-linejoin=&quot;round&quot;/%3E%3Cpath d=&quot;M16 52 30 34 46 50&quot; fill=&quot;none&quot; stroke=&quot;%23ffd25a&quot; stroke-width=&quot;10&quot; stroke-linecap=&quot;round&quot; stroke-linejoin=&quot;round&quot;/%3E%3Ccircle cx=&quot;31&quot; cy=&quot;22&quot; r=&quot;15&quot; fill=&quot;%2317122e&quot;/%3E%3Ccircle cx=&quot;31&quot; cy=&quot;22&quot; r=&quot;11.5&quot; fill=&quot;%23ff7ab8&quot;/%3E%3Cpath d=&quot;M23 18l5 5m0-5-5 5M34 18l5 5m0-5-5 5&quot; stroke=&quot;%2317122e&quot; stroke-width=&quot;2.8&quot; stroke-linecap=&quot;round&quot;/%3E%3Ccircle cx=&quot;26&quot; cy=&quot;14.5&quot; r=&quot;2.6&quot; fill=&quot;%23fff&quot; fill-opacity=&quot;.5&quot;/%3E%3C/svg%3E">
 <style>
 *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
 html,body{margin:0;height:100%;overflow:hidden;background:#11163a;color:#eef0ff;
@@ -1957,6 +1958,16 @@ function render(){
   }
 }
 
+// home-screen icon (iOS needs a PNG): render the SVG favicon onto a canvas
+(function(){
+  const src = document.querySelector('link[rel=icon]'); if (!src) return;
+  const img = new Image();
+  img.onload = () => { try {
+    const c = document.createElement('canvas'); c.width = c.height = 180; c.getContext('2d').drawImage(img, 0, 0, 180, 180);
+    const l = document.createElement('link'); l.rel = 'apple-touch-icon'; l.href = c.toDataURL('image/png'); document.head.appendChild(l);
+  } catch (_) {} };
+  img.src = src.href;
+})();
 // logo
 (function(){
   const lc = $('logo').getContext('2d');
